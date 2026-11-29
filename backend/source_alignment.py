@@ -113,6 +113,8 @@ def main():
             if source=="argo":
                 raw,history = fetch("argo.json"),fetch("argo_history.json")
                 observed = timestamp(raw["timestamp"])
+                if raw.get("tracking_revision") != 2 or history.get("tracking_revision") != 2:
+                    raise ValueError("ARGO tracking revision not synchronized")
             else:
                 raw = load_local(DATA/"latest_observation.json")
                 observed = timestamp(raw["observed_at"])
@@ -162,12 +164,16 @@ def main():
     fused=[]
     for d,i,j in sorted(pairs):
         if i in used or j in used: continue
+        if sum(1 for _,a,b in pairs if a==i)>1 or sum(1 for _,a,b in pairs if b==j)>1:
+            continue
         used.update((i,j))
         fused.append({**vectors[i],"corroborating_track":vectors[j],"match_distance_km":d,"match_status":"candidate"})
-    fused.extend(v for i,v in enumerate(vectors) if i not in used)
+    diagnostic = [{**v,"match_status":"uncorroborated"} for i,v in enumerate(vectors) if i not in used]
+    fused.extend(v for v in diagnostic if v["source"]=="iride")
     atomic(DATA/"aligned_inputs.json",{"product":"SIBILLA_ALIGNED_INPUTS","schema_version":2,
         "generated_at":now.isoformat(),"observed_at":max(times).isoformat() if times else now.isoformat(),
         **sources,"vectors":fused,"raw_vector_count":len(vectors),"candidate_pairs":len(used)//2,"proximity_pairs":proximity_pairs,"motion_rejected":motion_rejected,
+        "diagnostic_vectors":diagnostic,"alignment_revision":2,
         "forecast_assimilation":False})
     if not times: raise RuntimeError("Both radar sources unavailable")
 
