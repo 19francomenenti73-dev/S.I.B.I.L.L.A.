@@ -92,7 +92,7 @@ def normalize(cell, obs, observed, source):
         return None
     t0,t1 = timestamp(a["timestamp"]),timestamp(b["timestamp"])
     dt = (t1-t0).total_seconds()/60
-    if not 4 <= dt <= (30 if source=="argo" else 45) or abs((t1-observed).total_seconds()) > 60:
+    if not 0 < dt or abs((t1-observed).total_seconds()) > 60:
         return None
     speed = distance_km(a,b)*60/dt
     if speed > (130 if source=="argo" else 140) or distance_km(b,cell)>2:
@@ -169,11 +169,11 @@ def main():
         used.update((i,j))
         fused.append({**vectors[i],"corroborating_track":vectors[j],"match_distance_km":d,"match_status":"candidate"})
     diagnostic = [{**v,"match_status":"uncorroborated"} for i,v in enumerate(vectors) if i not in used]
-    fused.extend(v for v in diagnostic if v["source"]=="iride")
+    fused.extend(v for v in diagnostic)
     atomic(DATA/"aligned_inputs.json",{"product":"SIBILLA_ALIGNED_INPUTS","schema_version":2,
         "generated_at":now.isoformat(),"observed_at":max(times).isoformat() if times else now.isoformat(),
         **sources,"vectors":fused,"raw_vector_count":len(vectors),"candidate_pairs":len(used)//2,"proximity_pairs":proximity_pairs,"motion_rejected":motion_rejected,
-        "diagnostic_vectors":diagnostic,"alignment_revision":2,
+        "diagnostic_vectors":diagnostic,"independent_vectors":vectors,"alignment_revision":3,
         "forecast_assimilation":False})
     if not times: raise RuntimeError("Both radar sources unavailable")
 
