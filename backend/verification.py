@@ -67,13 +67,15 @@ def main():
             p.unlink()
             continue
         rows = []
-        for offset in (-60, 0, 60):
+        used = set()
+        for offset in (0, -60, 60):
             target = valid + timedelta(minutes=offset)
-            candidates = [t for t in observations if abs((t-target).total_seconds()) <= 3600]
+            candidates = [t for t in observations if t not in used and abs((t-target).total_seconds()) <= 3600 and (offset == 0 or (t-valid).total_seconds()*offset > 0)]
             if not candidates:
                 rows.append({"offset_minutes": offset, "status": "missing_observation"})
                 continue
             t = min(candidates, key=lambda x: abs(x-target))
+            used.add(t)
             o = observations[t]
             cells = o["cells"]
             # Radar centroids are proxies, not confirmed convective events.
@@ -135,7 +137,7 @@ def main():
                          "by_class": {k: sum(any(g.covers(q) for g,x in zip(geoms,f["features"]) if x["properties"]["class"] == k) for q in points) for k in ("A","B","C")}})
         result = {"forecast_id": p.stem, "horizon_hours": m["horizon_hours"],
                   "generated_at": m["generated_at"], "valid_at": valid.isoformat(),
-                  "selected_model": m.get("selected_model"), "source_context": a.get("source_context"), "observed_vectors": a.get("observed_vectors", []), "samples": rows,
+                  "selected_model": m.get("selected_model"), "source_context": a.get("source_context"), "observed_vectors": a.get("observed_vectors", []), "samples": sorted(rows, key=lambda row: row["offset_minutes"]),
                   "status": "provisional_centroid_diagnostic",
                   "note": "Coverage and convection not established; no false alarm or skill claims."}
         atomic_json(METRICS / p.name, result)
