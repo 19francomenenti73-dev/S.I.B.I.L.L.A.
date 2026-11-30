@@ -63,7 +63,7 @@ def main():
             p.unlink()
             continue
         rows = []
-        for offset in (-30, 0, 30):
+        for offset in (-60, 0, 60):
             target = valid + timedelta(minutes=offset)
             candidates = [t for t in observations if abs((t-target).total_seconds()) <= 900]
             if not candidates:
