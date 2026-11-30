@@ -29,10 +29,16 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           SNAP=$(mktemp -d)
+          mkdir -p data/observations
           cp -a data/observations/. "$SNAP/"
+          if [ -f data/lab_epoch.txt ]; then cp data/lab_epoch.txt "$SNAP.epoch"; fi
           for attempt in 1 2 3 4 5; do
             git fetch origin main
             git reset --hard origin/main
+            if [ -f data/lab_epoch.txt ] && ! cmp -s data/lab_epoch.txt "$SNAP.epoch"; then
+              echo "Archive epoch changed; refusing stale publication"
+              exit 0
+            fi
             mkdir -p data/observations
             cp -an "$SNAP/." data/observations/
             git add data/observations/
