@@ -29,7 +29,7 @@ def union(gs): return unary_union(list(gs))
 def feature(g,props): return {"type":"Feature","geometry":mapping(g),"properties":props}
 try:
     aligned=read(root/"aligned_inputs.json")
-    vectors=aligned["vectors"]
+    vectors=aligned.get("independent_vectors", aligned["vectors"])
 except (OSError,ValueError,KeyError): vectors=[]
 tracks=[]
 try:
@@ -94,7 +94,7 @@ for v in vectors:
         segments=[]
         for a,b in zip(points,points[1:]):
             hours=(dt(b["timestamp"])-dt(a["timestamp"])).total_seconds()/3600
-            if not 0<hours<=.75: continue
+            if not 0<hours: continue
             az,_,dist=geod.inv(a["lon"],a["lat"],b["lon"],b["lat"])
             s=dist/1000/hours
             if 0<=s<=200: segments.append((s*math.sin(math.radians(az)),s*math.cos(math.radians(az)),hours))
@@ -119,7 +119,7 @@ for tr in tracks:
     pts=sorted(v.get("track_points",[]),key=lambda p:dt(p["timestamp"]))
     if len(pts)>=2:
         a,b=pts[-2:]
-        if 0<(dt(b["timestamp"])-dt(a["timestamp"])).total_seconds()<=2700:
+        if 0<(dt(b["timestamp"])-dt(a["timestamp"])).total_seconds():
             pairs.append((v,a,b))
 for i,(v,a,b) in enumerate(pairs):
     for u,c,d in pairs[i+1:]:
@@ -188,5 +188,5 @@ for h,w in weights.items():
         if score>=.2: groups["A" if score>=.75 else "B" if score>=.45 else "C"].append(cell)
     features=[feature(transform(back,g),{"class":c,"experimental":True}) for c,gs in groups.items() for g in polys(union(gs))]
     metadata=dict(meta,lab_variant="B_v2_stage6",probability_calibrated=False,requested_weights=list(w),effective_weights={"motion":cw/total,"models":nw/total,"sinottica":sw/total,"orography":ow/total},orographic_cells_used=oro_used,terrain_grid_points=len(heights),terrain_source="NOAA NCEP GFS surface HGT 0.25 degree",synoptic_cells_used=syn_used,synoptic_cells_missing=syn_missing,synoptic_valid_at=frame["valid_utc"] if frame else None,model_weights={n:mw[n]/sum(mw[k] for k in models) for n in models},motion_endpoint_available=not endpoint.is_empty,motion_context_decay=decay,motion_context_mode="bounded_endpoint" if h==4 else "observed_motion_corridor" if h in (8,16) else "none",motion_context_max_hours=4,motion_context_validity_gap_hours=max(0,min(ages,default=6)-4) if h==4 else None,association_candidates=events if h==4 else [],association_pairs_count=len(pairs),radar_added_polygons=0,limitations=["Upstream association; independent pairwise motion reconstruction; geometric split/merge candidates only; no confirmed object topology","Model support domain only","Synoptic GFS wind contrast proxy, not independent or validated bulk shear; local weights vary with coverage; orographic upslope proxy on coarse GFS terrain; uncalibrated","Ordinal class thresholds provisional","Four-hour endpoint used as decaying context for validity up to six hours; not a position forecast beyond four hours"])
-    product={"type":"FeatureCollection","features":features,"metadata":metadata,"cones":{"type":"FeatureCollection","features":cones if h==4 else []}}
+    product={"type":"FeatureCollection","features":features,"metadata":metadata,"observed_vectors":[v for v,t,lon,lat,speed,bearing in tracks],"cones":{"type":"FeatureCollection","features":cones if h==4 else []}}
     (out/f"{h}h.geojson").write_text(json.dumps(product,separators=(",",":"),allow_nan=False))
