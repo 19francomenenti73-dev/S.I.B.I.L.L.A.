@@ -74,15 +74,17 @@ for p in sorted(out.glob("*h_*.json")):
     t,o=min(obs,key=lambda x:abs((x[0]-valid).total_seconds()))
     if abs((t-valid).total_seconds())>3600: continue
     samples=[]
-    for offset in (-60,0,60):
+    used=set()
+    for offset in (0,-60,60):
         target=valid+timedelta(minutes=offset)
-        candidates=[(ts,ob) for ts,ob in obs if abs((ts-target).total_seconds())<=3600]
+        candidates=[(ts,ob) for ts,ob in obs if ts not in used and abs((ts-target).total_seconds())<=3600 and (offset==0 or (ts-valid).total_seconds()*offset>0)]
         if candidates:
             ts,ob=min(candidates,key=lambda x:abs((x[0]-target).total_seconds()))
+            used.add(ts)
             samples.append({"offset_minutes":offset,"observed_at":ts.isoformat(),"sampling_offset_minutes":(ts-target).total_seconds()/60,"cell_count":len(ob.get("cells",[]))})
         else: samples.append({"offset_minutes":offset,"status":"missing_observation"})
     pts=[Point(c["lon"],c["lat"]) for c in o["cells"] if isinstance(c.get("lon"),(int,float)) and isinstance(c.get("lat"),(int,float)) and math.isfinite(c["lon"]) and math.isfinite(c["lat"])]
-    row={"id":p.stem,"horizon":d["horizon"],"valid":d["valid"],"observed":t.isoformat(),"n":len(pts),"samples":samples,"variant":d["B"]["metadata"].get("lab_variant","legacy")}
+    row={"id":p.stem,"horizon":d["horizon"],"valid":d["valid"],"observed":t.isoformat(),"n":len(pts),"samples":sorted(samples,key=lambda row:row["offset_minutes"]),"variant":d["B"]["metadata"].get("lab_variant","legacy")}
     for k in ("A","B"):
         g,repaired,collapsed=diagnostic_union(d[k]["features"])
         if repaired or collapsed: print(p.name,k,"repaired:",repaired,"without polygon area:",collapsed)
