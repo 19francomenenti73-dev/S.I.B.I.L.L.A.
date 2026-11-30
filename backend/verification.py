@@ -56,7 +56,7 @@ def main():
         f = a["forecast"]
         m = f["metadata"]
         valid = parse_time(m["forecast_valid_at"])
-        if now < valid + timedelta(minutes=45):
+        if now < valid + timedelta(minutes=120):
             continue
         previous = METRICS / p.name
         if previous.exists() and now >= valid + timedelta(hours=72):
@@ -65,7 +65,7 @@ def main():
         rows = []
         for offset in (-60, 0, 60):
             target = valid + timedelta(minutes=offset)
-            candidates = [t for t in observations if abs((t-target).total_seconds()) <= 900]
+            candidates = [t for t in observations if abs((t-target).total_seconds()) <= 3600]
             if not candidates:
                 rows.append({"offset_minutes": offset, "status": "missing_observation"})
                 continue
