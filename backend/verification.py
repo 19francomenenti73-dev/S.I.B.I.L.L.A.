@@ -43,7 +43,11 @@ def main():
                         context = {"fusion": fusion["horizons"].get(str(h), {}), "sources": fusion.get("sources", {}), "observed_at": aligned["observed_at"], "archived_at": now.isoformat(), "forecast_modified": False}
                 except (OSError, ValueError, KeyError, TypeError):
                     pass
-            atomic_json(target, {"archived_at": now.isoformat(), "forecast": f, "experimental": candidate, "source_context": context})
+            try:
+                observed_vectors = json.loads((DATA / "aligned_inputs.json").read_text()).get("independent_vectors", [])
+            except (OSError, ValueError):
+                observed_vectors = []
+            atomic_json(target, {"archived_at": now.isoformat(), "forecast": f, "experimental": candidate, "source_context": context, "observed_vectors": observed_vectors})
     observations = {}
     for p in (DATA / "observations").glob("*.json"):
         o = json.loads(p.read_text())
@@ -131,7 +135,7 @@ def main():
                          "by_class": {k: sum(any(g.covers(q) for g,x in zip(geoms,f["features"]) if x["properties"]["class"] == k) for q in points) for k in ("A","B","C")}})
         result = {"forecast_id": p.stem, "horizon_hours": m["horizon_hours"],
                   "generated_at": m["generated_at"], "valid_at": valid.isoformat(),
-                  "selected_model": m.get("selected_model"), "source_context": a.get("source_context"), "samples": rows,
+                  "selected_model": m.get("selected_model"), "source_context": a.get("source_context"), "observed_vectors": a.get("observed_vectors", []), "samples": rows,
                   "status": "provisional_centroid_diagnostic",
                   "note": "Coverage and convection not established; no false alarm or skill claims."}
         atomic_json(METRICS / p.name, result)
