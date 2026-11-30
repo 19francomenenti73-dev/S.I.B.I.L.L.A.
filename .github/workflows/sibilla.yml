@@ -302,6 +302,10 @@ jobs:
 
             git fetch origin main
             git reset --hard origin/main
+            if [ -f data/lab_epoch.txt ] && ! cmp -s data/lab_epoch.txt "$SNAPSHOT/data/lab_epoch.txt"; then
+              echo "Archive epoch changed; refusing stale publication"
+              exit 0
+            fi
 
             mkdir -p data
             cp -a "$SNAPSHOT/data/." data/
