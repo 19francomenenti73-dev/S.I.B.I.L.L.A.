@@ -22,8 +22,9 @@ async function draw(id,t){
  try{const q=await fetch(url.replace("summary.json",id+".json"),{cache:"no-store"});if(!q.ok)throw Error("HTTP "+q.status);const d=await q.json();if(t!==token||picker.value!==id)return;
  const group=L.featureGroup();for(const k of mode==="B"?["B"]:["A","B"]){const layer=L.geoJSON(d[k],{style:f=>({color:({A:"#e879f9",B:"#60a5fa",C:"#22d3ee"})[f.properties.class]||"#aaa",weight:k==="A"?2:3,dashArray:mode==="AB"&&k==="A"?"6 5":null,fillOpacity:k==="A"&&mode==="AB"?0:.18})}).addTo(mapB);group.addLayer(layer);}
  if(d.B.cones){const layer=L.geoJSON(d.B.cones,{style:{color:"#fbbf24",weight:1.5,dashArray:"4 4",fillOpacity:.08}}).addTo(mapB);group.addLayer(layer);}
+ const vf={type:"FeatureCollection",features:(d.B.observed_vectors||[]).filter(v=>v.track_points?.length>=2).map(v=>({type:"Feature",properties:{source:v.source},geometry:{type:"LineString",coordinates:v.track_points.map(p=>[p.lon,p.lat])}}))};const vl=L.geoJSON(vf,{style:f=>({color:f.properties.source==="argo"?"#ff962e":"#22aaff",weight:3})}).addTo(mapB);group.addLayer(vl);
  if(group.getBounds().isValid())mapB.fitBounds(group.getBounds(),{maxZoom:7});
- note.textContent="Validità "+new Date(d.valid).toLocaleString("it-IT",{timeZone:"Europe/Rome"})+" · "+(d.B.metadata.lab_variant||"legacy")+" · Coni: "+(d.B.cones?.features?.length||0)+(mode==="AB"?" · A tratteggiato, B continuo":"")+" · Classi A magenta, B blu, C ciano";
+ note.textContent="Validità "+new Date(d.valid).toLocaleString("it-IT",{timeZone:"Europe/Rome"})+" · "+(d.B.metadata.lab_variant||"legacy")+" · I.R.I.D.E. azzurro / A.R.G.O. arancione · Coni: "+(d.B.cones?.features?.length||0)+(mode==="AB"?" · A tratteggiato, B continuo":"")+" · Classi A magenta, B blu, C ciano";
  }catch(e){if(t===token)note.textContent="Mappa non disponibile: "+e.message;}
 }
 const fmt=(n,s="")=>Number.isFinite(n)?n.toLocaleString("it-IT",{maximumFractionDigits:1})+s:"—";
@@ -41,7 +42,7 @@ async function render(){
  const variants=mode==="B"?["B"]:["A","B"];
  add(["Validità","Motore","Dentro","Distanza","Area km²"],true);
  for(const row of rows.slice(0,30))for(const k of variants){const m=row[k];add([new Date(row.valid).toLocaleString("it-IT"),k,fmt(row.n?100*m.inside/row.n:null,"%"),fmt(m.mean_km," km"),fmt(m.area_km2)]);}
- results.append(table);const p=document.createElement("p");p.textContent="Campione radar comune entro ±30 min. Diagnostica dei centroidi, non accuratezza complessiva.";results.append(p);
+ results.append(table);const p=document.createElement("p");p.textContent="Campione radar comune con orario effettivo. Diagnostica dei centroidi, non accuratezza complessiva.";results.append(p);
  }catch(e){if(t===token)status.textContent="Archivio B non disponibile: "+e.message;}
 }
 function select(m){mode=m;++token;for(const k of ["A","B","AB"])document.getElementById("mode"+k).setAttribute("aria-pressed",String(k===m));original.forEach(x=>x.hidden=m!=="A");panel.hidden=m==="A";if(m!=="A")render();else setTimeout(()=>window.dispatchEvent(new Event("resize")),0);}
