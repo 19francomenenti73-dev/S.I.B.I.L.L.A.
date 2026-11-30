@@ -1,7 +1,7 @@
 """Independent paired experiment. Never writes production files."""
 import json, math, hashlib, sys
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from shapely.geometry import shape, Point
 from shapely.validation import make_valid
 from shapely.ops import unary_union, transform
@@ -70,11 +70,19 @@ for p in sorted(out.glob("*h_*.json")):
     archives.append({"id":p.stem,"horizon":d["horizon"],"valid":d["valid"],"issued":d["issued"],"added":d["B"]["metadata"].get("radar_added_polygons",0),"variant":d["B"]["metadata"].get("lab_variant","legacy")})
     report=out/("result_"+p.name)
     if report.exists(): rows.append(read(report)); continue
-    if (now-valid).total_seconds()<1800 or not obs: continue
+    if (now-valid).total_seconds()<7200 or not obs: continue
     t,o=min(obs,key=lambda x:abs((x[0]-valid).total_seconds()))
-    if abs((t-valid).total_seconds())>1800: continue
+    if abs((t-valid).total_seconds())>3600: continue
+    samples=[]
+    for offset in (-60,0,60):
+        target=valid+timedelta(minutes=offset)
+        candidates=[(ts,ob) for ts,ob in obs if abs((ts-target).total_seconds())<=3600]
+        if candidates:
+            ts,ob=min(candidates,key=lambda x:abs((x[0]-target).total_seconds()))
+            samples.append({"offset_minutes":offset,"observed_at":ts.isoformat(),"sampling_offset_minutes":(ts-target).total_seconds()/60,"cell_count":len(ob.get("cells",[]))})
+        else: samples.append({"offset_minutes":offset,"status":"missing_observation"})
     pts=[Point(c["lon"],c["lat"]) for c in o["cells"] if isinstance(c.get("lon"),(int,float)) and isinstance(c.get("lat"),(int,float)) and math.isfinite(c["lon"]) and math.isfinite(c["lat"])]
-    row={"id":p.stem,"horizon":d["horizon"],"valid":d["valid"],"observed":t.isoformat(),"n":len(pts),"variant":d["B"]["metadata"].get("lab_variant","legacy")}
+    row={"id":p.stem,"horizon":d["horizon"],"valid":d["valid"],"observed":t.isoformat(),"n":len(pts),"samples":samples,"variant":d["B"]["metadata"].get("lab_variant","legacy")}
     for k in ("A","B"):
         g,repaired,collapsed=diagnostic_union(d[k]["features"])
         if repaired or collapsed: print(p.name,k,"repaired:",repaired,"without polygon area:",collapsed)
@@ -82,4 +90,4 @@ for p in sorted(out.glob("*h_*.json")):
         distances=[pg.distance(transform(project,x))/1000 for x in pts] if not g.is_empty else []
         row[k]={"inside":sum(g.covers(x) for x in pts),"area_km2":pg.area/1e6,"mean_km":sum(distances)/len(distances) if distances else None,"geometry_repaired":repaired,"geometry_collapsed":collapsed}
     write(report,row); rows.append(row)
-write(out/"summary.json",{"generated_at":now.isoformat(),"pairs":rows,"archives":archives,"note":"Paired centroid diagnostics; area expansion is not accuracy. T sample within 30 min."})
+write(out/"summary.json",{"generated_at":now.isoformat(),"pairs":rows,"archives":archives,"note":"Paired centroid diagnostics; area expansion is not accuracy. T central sample; auxiliary samples at -60 and +60 minutes; actual timestamps retained."})
