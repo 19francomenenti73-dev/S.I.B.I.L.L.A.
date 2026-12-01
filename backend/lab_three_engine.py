@@ -168,9 +168,9 @@ for track in tracks:
     cone=union([union([a,b]).convex_hull for a,b in zip(disks,disks[1:])])
     cones.append(feature(transform(back,cone),{"track_id":v["id"],"source":v["source"],"observed_at":t.isoformat(),"hours":4,"experimental":True}))
 for h,w in weights.items():
-    try: A=read(root/"forecast"/f"{h}h.geojson")
-    except (OSError,ValueError): continue
-    meta=A["metadata"]; valid=dt(meta["forecast_valid_at"])
+    targets=read(root/"lab_targets.json")
+    valid=dt(targets[str(h)])
+    meta={"forecast_valid_at":valid.isoformat(),"horizon_hours":h,"land_mask":True,"status":"experimental","common_validity_grid_hours":3}
     if valid<=now: continue
     models={}
     model_diagnostics={}
@@ -178,7 +178,7 @@ for h,w in weights.items():
         try:
             p=read(root/"models"/name/f"{h}h.geojson"); m=p["metadata"]
             gap=abs((dt(m["forecast_valid_at"])-valid).total_seconds())
-            eligible=m["status"]=="ready" and m["land_mask"] and gap<=1800 and -900<=(now-dt(m["generated_at"])).total_seconds()<=43200
+            eligible=m["status"]=="ready" and m["land_mask"] and gap==0 and -900<=(now-dt(m["generated_at"])).total_seconds()<=43200
             model_diagnostics[name]={"valid_at":m["forecast_valid_at"],"gap_minutes":gap/60,"eligible":bool(eligible),"features":len(p["features"]),"diagnostics":m.get("diagnostics",{})}
             if not eligible: continue
             models[name]={c:union(g for f in p["features"] if f["properties"]["class"]==c for g in polys(make_valid(transform(forward,shape(f["geometry"]))))) for c in "ABC"}
