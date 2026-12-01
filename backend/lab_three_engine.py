@@ -60,7 +60,7 @@ def union(gs): return unary_union(list(gs))
 def feature(g,props): return {"type":"Feature","geometry":mapping(g),"properties":props}
 try:
     aligned=read(root/"aligned_inputs.json")
-    vectors=aligned.get("vectors",[]) if mode=="AB" else [v for v in aligned.get("independent_vectors",[]) if v["source"]==("iride" if mode=="A" else "argo")]
+    vectors=aligned.get("independent_vectors",[]) if mode=="AB" else [v for v in aligned.get("independent_vectors",[]) if v["source"]==("iride" if mode=="A" else "argo")]
 except (OSError,ValueError,KeyError): vectors=[]
 tracks=[]
 try:
@@ -184,49 +184,49 @@ for h,w in weights.items():
             models[name]={c:union(g for f in p["features"] if f["properties"]["class"]==c for g in polys(make_valid(transform(forward,shape(f["geometry"]))))) for c in "ABC"}
         except (OSError,ValueError,KeyError,TypeError): continue
     if not models: print("No temporally compatible numerical models",h)
-    support=union(g for m in models.values() for g in m.values()).intersection(transform(forward,land_geo))
-    # Land-clipped model support is the conservative domain until independent land mask is installed.
-    endpoint=union(disk(tr,(valid-tr[1]).total_seconds()/3600) for tr in tracks if 0<=(valid-tr[1]).total_seconds()<=14400) if h==4 else union([])
-    radar_diagnostics=[{"id":tr[0]["id"],"source":tr[0]["source"],"observed_at":tr[1].isoformat(),"projection_hours":(valid-tr[1]).total_seconds()/3600,"eligible":0<=(valid-tr[1]).total_seconds()<=14400} for tr in tracks] if h==4 else []
-    radar_reference=[feature(transform(back,g),{"track_id":tr[0]["id"],"source":tr[0]["source"],"observed_at":tr[1].isoformat(),"valid_at":(tr[1]+__import__("datetime").timedelta(hours=4)).isoformat(),"experimental":True}) for tr in tracks for g in polys(disk(tr,4).intersection(transform(forward,land_geo)))] if h==4 else []
-    endpoint=endpoint.intersection(transform(forward,land_geo))
-    radar_only=endpoint.difference(support) if h==4 else union([])
-    endpoint=endpoint.intersection(support)
-    ages=[(valid-tr[1]).total_seconds()/3600 for tr in tracks if 0<=(valid-tr[1]).total_seconds()<=14400]
-    # Beyond four hours the endpoint is context, not a predicted position at validity.
-    decay=max(0,1-max(0,min(ages,default=6)-4)/2)
-    if h in (8,16):
-        # Historical observed-motion corridors, not future cell positions.
-        endpoint=union(disk(tr,k/2) for tr in tracks for k in range(9)).intersection(support)
-        decay=1.0
-    cw=w[0]*decay if h in (4,8,16) and not endpoint.is_empty else 0
-    nw=w[1] if models else 0
-    compatible=[f for f in frames if abs((dt(f["valid_utc"])-valid).total_seconds())<=5400 and f.get("jet_250hpa") and f.get("wind_10m")]
-    frame=min(compatible,key=lambda f:abs((dt(f["valid_utc"])-valid).total_seconds())) if compatible else None
-    sw=w[2] if frame else 0
-    ow=w[3] if heights and frame else 0
-    total=cw+nw+sw+ow
-    oro_used=0
-    syn_used=0
-    syn_missing=0
-    boundaries=[g.boundary for m in models.values() for g in m.values() if not g.is_empty]
-    if not endpoint.is_empty: boundaries.append(endpoint.boundary)
-    groups={c:[] for c in "ABC"}
-    for cell in polygonize(union(boundaries)):
-        p=cell.representative_point()
-        if not support.covers(p): continue
-        numeric=sum(mw[n]*max((s for c,s in zip("ABC",(1,.66,.33)) if m[c].covers(p)),default=0) for n,m in models.items())/sum(mw[n] for n in models)
-        ss=syn_score(frame,p)
-        local_sw=sw if ss is not None else 0
-        syn_used+=int(ss is not None)
-        syn_missing+=int(ss is None)
-        os=oro_score(frame,p) if ow else None
-        local_ow=ow if os is not None else 0
-        oro_used+=int(os is not None)
-        score=(nw*numeric+cw*int(endpoint.covers(p))+local_sw*(ss or 0)+local_ow*(os or 0))/(nw+cw+local_sw+local_ow)
-        if score>=.2: groups["A" if score>=.75 else "B" if score>=.45 else "C"].append(cell)
-    features=[feature(transform(back,g),{"class":c,"experimental":True}) for c,gs in groups.items() for g in polys(union(gs))]
-    features.extend(feature(transform(back,g),{"class":"C","experimental":True,"origin":"radar_only","uncertainty_calibrated":False}) for g in polys(radar_only))
-    metadata=dict(meta,numerical_models_available=list(models),model_diagnostics=model_diagnostics,fused_track_count=sum(tr[0]["source"]=="fused" for tr in tracks),combined_status="ready" if models else "numerical_unavailable",lab_variant="async_time_v2_"+mode,radar_time_diagnostics=radar_diagnostics,tracker_mode=mode,tracker_count=len(tracks),probability_calibrated=False,requested_weights=list(w),effective_weights={"motion":cw/total if total else 0,"models":nw/total if total else 0,"sinottica":sw/total if total else 0,"orography":ow/total if total else 0},orographic_cells_used=oro_used,terrain_grid_points=len(heights),terrain_source="NOAA NCEP GFS surface HGT 0.25 degree",synoptic_cells_used=syn_used,synoptic_cells_missing=syn_missing,synoptic_valid_at=frame["valid_utc"] if frame else None,model_weights={n:mw[n]/sum(mw[k] for k in models) for n in models},motion_endpoint_available=not endpoint.is_empty,motion_context_decay=decay,motion_context_mode="bounded_endpoint" if h==4 else "observed_motion_corridor" if h in (8,16) else "none",motion_context_max_hours=4,motion_context_validity_gap_hours=max(0,min(ages,default=6)-4) if h==4 else None,association_candidates=events if h==4 else [],association_pairs_count=len(pairs),radar_added_polygons=sum(f["properties"].get("origin")=="radar_only" for f in features),limitations=["Upstream association; independent pairwise motion reconstruction; geometric split/merge candidates only; no confirmed object topology","Model support domain only","Synoptic GFS wind contrast proxy, not independent or validated bulk shear; local weights vary with coverage; orographic upslope proxy on coarse GFS terrain; uncalibrated","Ordinal class thresholds provisional","Radar reference valid four hours after each observation; combined forecast only uses endpoints within four hours of observation"])
-    product={"type":"FeatureCollection","features":features,"metadata":metadata,"radar_reference":{"type":"FeatureCollection","features":radar_reference},"observed_vectors":[v for v,t,lon,lat,speed,bearing in tracks],"cones":{"type":"FeatureCollection","features":[]}}
+    from shapely.affinity import translate
+    from shapely.ops import nearest_points
+    land=transform(forward,land_geo)
+    # Compare only at actual model validity; no extrapolation beyond four hours.
+    projected=[]
+    for tr in tracks:
+        age=(valid-tr[1]).total_seconds()/3600
+        if h!=4 or not 0<=age<=4: continue
+        x,y,_=geod.fwd(tr[2],tr[3],tr[5],tr[4]*age*1000)
+        p=transform(forward,Point(x,y))
+        if land.covers(p): projected.append((tr,p))
+    scores={}
+    supports={n:union(m.values()).intersection(land) for n,m in models.items()}
+    for n,g in supports.items():
+        distances=[p.distance(g)/1000 for tr,p in projected] if not g.is_empty else []
+        scores[n]={"mean_distance_km":sum(distances)/len(distances) if distances else None,"samples":len(distances),"empty":g.is_empty}
+    ranked=sorted((v["mean_distance_km"],n) for n,v in scores.items() if v["mean_distance_km"] is not None)
+    selected=ranked[0][1] if ranked and (len(ranked)==1 or ranked[0][0]<ranked[1][0]) else None
+    # Provisional conservative gate; retain unmodified model as control.
+    if selected and ranked[0][0]>50: selected=None
+    baseline=[]
+    features=[]
+    corrections=[]
+    if selected:
+        for c,g in models[selected].items():
+            for poly in polys(g.intersection(land)):
+                baseline.append(feature(transform(back,poly),{"class":c,"model":selected}))
+                offsets=[]
+                for tr,p in projected:
+                    if poly.distance(p)>50000: continue
+                    if supports[selected].distance(p)+1<poly.distance(p): continue
+                    q=nearest_points(poly,p)[0]
+                    offsets.append((p.x-q.x,p.y-q.y))
+                dx=dy=0
+                if offsets:
+                    dx=sum(x for x,y in offsets)/len(offsets)*.5
+                    dy=sum(y for x,y in offsets)/len(offsets)*.5
+                    length=math.hypot(dx,dy)
+                    if length>15000: dx*=15000/length;dy*=15000/length
+                corrections.append({"class":c,"samples":len(offsets),"shift_km":math.hypot(dx,dy)/1000})
+                for part in polys(translate(poly,xoff=dx,yoff=dy).intersection(land)):
+                    features.append(feature(transform(back,part),{"class":c,"model":selected,"experimental":True}))
+    radar_reference=[feature(transform(back,g),{"track_id":tr[0]["id"],"source":tr[0]["source"],"observed_at":tr[1].isoformat(),"valid_at":(tr[1]+__import__("datetime").timedelta(hours=4)).isoformat(),"experimental":True}) for tr in tracks for g in polys(disk(tr,4).intersection(land))] if h==4 else []
+    metadata=dict(meta,lab_variant="model_selection_v1_"+mode,tracker_mode=mode,tracker_count=len(tracks),numerical_models_available=list(models),model_diagnostics=model_diagnostics,model_scores=scores,selected_model=selected,combined_status="ready" if selected else "selection_unavailable",projected_samples=len(projected),corrections=corrections,probability_calibrated=False,fused_track_count=0,radar_added_polygons=0,limitations=["Experimental distance to classified model polygons, not validated forecast skill","50 km association gate, half displacement, 15 km cap provisional","No radar-based selection beyond four hours; historical skill selection not yet implemented"])
+    product={"type":"FeatureCollection","features":features,"metadata":metadata,"baseline":{"type":"FeatureCollection","features":baseline},"model_controls":{n:{"type":"FeatureCollection","features":[feature(transform(back,p),{"class":c,"model":n}) for c,g in m.items() for p in polys(g.intersection(land))]} for n,m in models.items()},"radar_reference":{"type":"FeatureCollection","features":radar_reference},"observed_vectors":[v for v,t,lon,lat,speed,bearing in tracks],"cones":{"type":"FeatureCollection","features":[]}}
     (out/f"{h}h.geojson").write_text(json.dumps(product,separators=(",",":"),allow_nan=False))
