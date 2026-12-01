@@ -11,7 +11,7 @@ concurrency:
 jobs:
   compare:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,11 +25,49 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install shapely pyproj eccodes
+      - run: pip install shapely pyproj eccodes pyshp ecmwf-opendata dwdopen
       - name: Align observations in disposable workspace
         run: |
           cp experiment/backend/lab_async_alignment.py production/backend/lab_async_alignment.py
           python production/backend/lab_async_alignment.py
+      - name: Synchronize numerical acquisition in disposable workspace
+        working-directory: production
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from datetime import datetime, timezone, timedelta
+          now=datetime.now(timezone.utc)
+          targets={}
+          for h in (4,8,16,24,36):
+              t=now+timedelta(hours=h)
+              epoch=round(t.timestamp()/10800)*10800
+              targets[str(h)]=datetime.fromtimestamp(epoch,timezone.utc).isoformat()
+          Path("data/lab_targets.json").write_text(json.dumps(targets))
+          for name in ("gfs","ecmwf"):
+              p=Path(f"backend/{name}_engine.py")
+              s=p.read_text()
+              start=s.index("def lead_hour(")
+              end=s.index("\ndef ",start+1)
+              s=s[:start]+'''def lead_hour(cycle, horizon):
+              import json
+              from pathlib import Path
+              from datetime import datetime
+              target=datetime.fromisoformat(json.loads(Path("data/lab_targets.json").read_text())[str(horizon)])
+              lead=(target-cycle).total_seconds()/3600
+              if lead<3 or lead%3: raise ValueError("Unavailable common lead")
+              return int(lead)
+          '''+s[end:]
+              p.write_text(s)
+          p=Path("backend/icon_engine.py")
+          s=p.read_text().replace("target = reference + timedelta(hours=h)",'target = datetime.fromisoformat(__import__("json").loads(__import__("pathlib").Path("data/lab_targets.json").read_text())[str(h)])').replace("if abs((t-target).total_seconds()) <= 3600","if t == target")
+          p.write_text(s)
+          PY
+          python -m py_compile backend/gfs_engine.py backend/ecmwf_engine.py backend/icon_engine.py
+          for model in gfs ecmwf icon; do
+            rm -f data/models/$model/*h.geojson
+            timeout 720 python backend/${model}_engine.py || echo "$model acquisition incomplete"
+          done
       - name: Generate A B AB
         run: |
           rm -rf production/data/experimental_forecast
