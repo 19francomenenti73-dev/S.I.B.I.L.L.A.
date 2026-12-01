@@ -24,7 +24,7 @@ for h in (4,8,16,24,36):
     archive={"horizon":h,"valid":valid,"captured":now.isoformat(),**products}
     p=out/f"forecast_{h}_{key}.json"
     if not p.exists(): write(p,archive)
-    latest.append({"horizon":h,"valid":valid,**{m:{"features":len(products[m]["features"]),"tracks":products[m]["metadata"]["tracker_count"],"radar_features":len(products[m].get("radar_reference",{}).get("features",[]))} for m in modes}})
+    latest.append({"horizon":h,"valid":valid,"archive":p.name,**{m:{"features":len(products[m]["features"]),"tracks":products[m]["metadata"]["tracker_count"],"radar_features":len(products[m].get("radar_reference",{}).get("features",[]))} for m in modes}})
 obs=[]
 for p in (src/"observations").glob("*.json"):
     try:
