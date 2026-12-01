@@ -35,13 +35,13 @@ async function render(){
  const d=await response.json();if(t!==token)return;
  const rows=(d.pairs||[]).filter(x=>x.horizon===horizon&&x.variant==="B_v2_stage6").sort((a,b)=>Date.parse(b.valid)-Date.parse(a.valid));
  status.textContent="+"+horizon+"h · "+rows.length+" verifiche appaiate · "+new Date(d.generated_at).toLocaleString("it-IT");
- const archives=(d.archives||d.pairs||[]).filter(x=>x.horizon===horizon&&x.variant==="B_v2_stage6").sort((a,b)=>Date.parse(b.valid)-Date.parse(a.valid));picker.replaceChildren();for(const x of archives){const o=document.createElement("option");o.value=x.id;o.textContent=new Date(x.valid).toLocaleString("it-IT",{timeZone:"Europe/Rome"})+(rows.some(r=>r.id===x.id)?" · verificata":" · in attesa");picker.append(o);}picker.onchange=()=>draw(picker.value,t);draw(picker.value,t);status.textContent+=" · "+archives.length+" archivi";
+ const archives=(d.archives||d.pairs||[]).filter(x=>x.horizon===horizon&&x.variant==="B_v2_stage6").sort((a,b)=>Date.parse(b.valid)-Date.parse(a.valid));picker.replaceChildren();for(const x of archives){const o=document.createElement("option");o.value=x.id;o.textContent=new Date(x.valid).toLocaleString("it-IT",{timeZone:"Europe/Rome"})+(rows.some(r=>r.id===x.id&&[r.A,r.B,r.cones].some(m=>m?.status==="computed"))?" · diagnostica disponibile":rows.some(r=>r.id===x.id)?" · verifica incompleta":" · in attesa");picker.append(o);}picker.onchange=()=>draw(picker.value,t);draw(picker.value,t);status.textContent+=" · "+archives.length+" archivi";
  if(!rows.length){results.textContent="Nessuna verifica maturata. Non equivale a zero percento.";return;}
  const table=document.createElement("table");table.style.cssText="width:100%;text-align:left;font-size:inherit";
  const add=(cells,head=false)=>{const tr=table.insertRow();for(const v of cells){const c=document.createElement(head?"th":"td");c.textContent=v;tr.append(c);}};
- const variants=mode==="B"?["B"]:["A","B"];
+ const variants=mode==="B"?["B","cones"]:["A","B","cones"];
  add(["Validità","Motore","Dentro","Distanza","Area km²"],true);
- for(const row of rows.slice(0,30))for(const k of variants){const m=row[k];add([new Date(row.valid).toLocaleString("it-IT"),k,fmt(row.n?100*m.inside/row.n:null,"%"),fmt(m.mean_km," km"),fmt(m.area_km2)]);}
+ for(const row of rows.slice(0,30))for(const k of variants){const m=row[k];if(!m)continue;const valid=m.status==="computed";add([new Date(row.valid).toLocaleString("it-IT"),k==="cones"?"Coni":k,fmt(valid&&row.n?100*m.inside/row.n:null,"%"),fmt(valid?m.mean_km:null," km"),fmt(m.area_km2)]);}
  results.append(table);const p=document.createElement("p");p.textContent="Campione radar comune con orario effettivo. Diagnostica dei centroidi, non accuratezza complessiva.";results.append(p);
  }catch(e){if(t===token)status.textContent="Archivio B non disponibile: "+e.message;}
 }
