@@ -222,18 +222,28 @@ def build(fields, cycle, lead, horizon, land):
     buckets = aggregate(fields)
     by_class = defaultdict(list)
     stats = defaultdict(list)
+    diagnostics = {"aggregated_cells": len(buckets), "complete_cells": 0, "classified_cells": {"A": 0, "B": 0, "C": 0}, "land_intersecting_cells": 0, "parameter_ranges": {}}
+    def record(values):
+        diagnostics["complete_cells"] += 1
+        for name, value in zip(["mucape","tcwv"], values):
+            limits = diagnostics["parameter_ranges"].setdefault(name, {"min": value, "max": value})
+            limits["min"] = min(limits["min"], value)
+            limits["max"] = max(limits["max"], value)
 
     for (x, y), values in sorted(buckets.items()):
         if not values["mucape"] or not values["tcwv"]:
             continue
         cape = max(values["mucape"])
         water = sum(values["tcwv"]) / len(values["tcwv"])
+        record((cape, water))
         category = grade(cape, water)
         if category is None:
             continue
+        diagnostics["classified_cells"][category] += 1
         square = box(x, y, x + 1, y + 1)
         if not square.intersects(land):
             continue
+        diagnostics["land_intersecting_cells"] += 1
         by_class[category].append(square)
         stats[category].append((cape, water))
 
@@ -271,10 +281,14 @@ def build(fields, cycle, lead, horizon, land):
                 }
             })
 
+    diagnostics["output_features"] = len(features)
+    diagnostics["empty_reason"] = (None if features else "no_complete_cells" if not diagnostics["complete_cells"] else "no_cells_meet_thresholds" if not sum(diagnostics["classified_cells"].values()) else "no_land_intersection" if not diagnostics["land_intersecting_cells"] else "no_output_geometry")
+    print("NUMERIC_DIAGNOSTICS", json.dumps(diagnostics, allow_nan=False), flush=True)
     return {
         "type": "FeatureCollection",
         "features": features,
         "metadata": {
+            "diagnostics": diagnostics,
             "product": "SIBILLA",
             "model_id": "ecmwf",
             "model": SOURCE,
@@ -347,6 +361,7 @@ def main():
                 )
                 results[str(horizon)] = {
                     "status": "ready",
+                    "diagnostics": product["metadata"]["diagnostics"],
                     "features": len(product["features"]),
                     "model_cycle": iso(cycle),
                     "valid_at": product["metadata"][
