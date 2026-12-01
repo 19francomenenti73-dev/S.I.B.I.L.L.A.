@@ -49,6 +49,24 @@ def fetch(name):
     raise RuntimeError("ARGO acquisition failed: " + " | ".join(errors))
 
 
+def fetch_iride():
+    errors=[]
+    for base in ("https://raw.githubusercontent.com/19francomenenti73-dev/Iride/main/data/", "https://19francomenenti73-dev.github.io/Iride/data/"):
+        try:
+            req=urllib.request.Request(base+"iride.json",headers={"User-Agent":"SIBILLA-LAB/1.0","Cache-Control":"no-cache"})
+            with urllib.request.urlopen(req,timeout=30) as response:
+                raw=response.read(24000001)
+            if len(raw)>24000000: raise ValueError("IRIDE payload too large")
+            data=json.loads(raw)
+            if data.get("status")!="ok" or not isinstance(data.get("cells"),list): raise ValueError("IRIDE invalid status")
+            observed=timestamp(data["timestamp"])
+            if not -timedelta(minutes=10)<=datetime.now(timezone.utc)-observed<=MAX_AGE: raise ValueError("IRIDE stale")
+            print("IRIDE direct source:",base,observed)
+            return data
+        except (OSError,ValueError,KeyError,TypeError) as exc:
+            errors.append(str(exc))
+    raise RuntimeError("IRIDE direct acquisition failed: "+" | ".join(errors))
+
 def finite(value):
     return type(value) in (int, float) and math.isfinite(value)
 
@@ -127,8 +145,8 @@ def main():
                 if raw.get("tracking_revision") != 2 or history.get("tracking_revision") != 2:
                     raise ValueError("ARGO tracking revision not synchronized")
             else:
-                raw = load_local(DATA/"latest_observation.json")
-                observed = timestamp(raw["observed_at"])
+                raw = fetch_iride()
+                observed = timestamp(raw["timestamp"])
             if not -timedelta(minutes=10)<=now-observed<=MAX_AGE:
                 raise ValueError("stale observation")
             cells = raw["cells"]
