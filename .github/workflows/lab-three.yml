@@ -1,0 +1,49 @@
+name: SIBILLA LAB three engines isolated
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '22,52 * * * *'
+permissions:
+  contents: write
+concurrency:
+  group: sibilla-lab-three
+  cancel-in-progress: false
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          path: production
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: lab-abc-async
+          path: experiment
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install shapely pyproj eccodes
+      - name: Align observations in disposable workspace
+        run: |
+          cp experiment/backend/lab_async_alignment.py production/backend/lab_async_alignment.py
+          python production/backend/lab_async_alignment.py
+      - name: Generate A B AB
+        run: |
+          rm -rf production/data/experimental_forecast
+          for mode in A B AB; do
+            python experiment/backend/lab_three_engine.py production/data "$mode"
+          done
+      - name: Archive and compare
+        run: python experiment/backend/lab_three_verify.py production/data experiment/data/lab_three
+      - name: Publish experiment only
+        working-directory: experiment
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/lab_three
+          git diff --cached --quiet && exit 0
+          git commit -m "LAB A B AB diagnostics"
+          git push origin HEAD:lab-abc-async
