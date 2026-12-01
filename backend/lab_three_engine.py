@@ -173,6 +173,7 @@ for h,w in weights.items():
     meta={"forecast_valid_at":valid.isoformat(),"horizon_hours":h,"land_mask":True,"status":"experimental","common_validity_grid_hours":3}
     if valid<=now: continue
     models={}
+    fields={}
     model_diagnostics={}
     for name in mw:
         try:
@@ -181,6 +182,7 @@ for h,w in weights.items():
             eligible=m["status"]=="ready" and m["land_mask"] and gap==0 and -900<=(now-dt(m["generated_at"])).total_seconds()<=43200
             model_diagnostics[name]={"valid_at":m["forecast_valid_at"],"gap_minutes":gap/60,"eligible":bool(eligible),"features":len(p["features"]),"diagnostics":m.get("diagnostics",{})}
             if not eligible: continue
+            fields[name]=p.get("lab_fields",[])
             models[name]={c:union(g for f in p["features"] if f["properties"]["class"]==c for g in polys(make_valid(transform(forward,shape(f["geometry"]))))) for c in "ABC"}
         except (OSError,ValueError,KeyError,TypeError): continue
     if not models: print("No temporally compatible numerical models",h)
@@ -197,13 +199,26 @@ for h,w in weights.items():
         if land.covers(p): projected.append((tr,p))
     scores={}
     supports={n:union(m.values()).intersection(land) for n,m in models.items()}
+    # Compare common CAPE and column water proxies at identical projected points.
+    # CAPE parcel definitions and spatial aggregation differ: diagnostic only.
+    samples={}
+    for n,rows in fields.items():
+        local={}
+        for tr,p in projected:
+            q=transform(back,p)
+            matches=[r for r in rows if r[0]<=q.x<r[0]+r[2] and r[1]<=q.y<r[1]+r[2]]
+            if len(matches)!=1: continue
+            x,y,res,cape,water,cin=matches[0]
+            if not all(math.isfinite(v) for v in (cape,water)) or cape<0 or water<0: continue
+            local[tr[0]["id"]]={"cape":cape,"water":water,"cin":cin,"score":min(1,cape/250)*min(1,water/15)}
+        samples[n]=local
+    common=set.intersection(*(set(v) for v in samples.values())) if len(samples)==3 else set()
     for n,g in supports.items():
-        distances=[p.distance(g)/1000 for tr,p in projected] if not g.is_empty else []
-        scores[n]={"mean_distance_km":sum(distances)/len(distances) if distances else None,"samples":len(distances),"empty":g.is_empty}
-    ranked=sorted((v["mean_distance_km"],n) for n,v in scores.items() if v["mean_distance_km"] is not None)
-    selected=ranked[0][1] if ranked and (len(ranked)==1 or ranked[0][0]<ranked[1][0]) else None
-    # Provisional conservative gate; retain unmodified model as control.
-    if selected and ranked[0][0]>50: selected=None
+        distances=[p.distance(g)/1000 for tr,p in projected if tr[0]["id"] in common] if not g.is_empty else []
+        local=samples.get(n,{})
+        scores[n]={"mean_distance_km":sum(distances)/len(distances) if distances else None,"samples":len(common),"empty":g.is_empty,"grid_cells":len(fields.get(n,[])),"environment_score":sum(local[k]["score"] for k in common)/len(common) if common else None,"point_samples":{k:local[k] for k in sorted(common)}}
+    ranked=sorted(((v["environment_score"],n) for n,v in scores.items() if v["environment_score"] is not None),reverse=True)
+    selected=ranked[0][1] if len(ranked)==3 and ranked[0][0]>0 and ranked[0][0]>ranked[1][0] else None
     baseline=[]
     features=[]
     corrections=[]
@@ -227,6 +242,6 @@ for h,w in weights.items():
                 for part in polys(translate(poly,xoff=dx,yoff=dy).intersection(land)):
                     features.append(feature(transform(back,part),{"class":c,"model":selected,"experimental":True}))
     radar_reference=[feature(transform(back,g),{"track_id":tr[0]["id"],"source":tr[0]["source"],"observed_at":tr[1].isoformat(),"valid_at":(tr[1]+__import__("datetime").timedelta(hours=4)).isoformat(),"experimental":True}) for tr in tracks for g in polys(disk(tr,4).intersection(land))] if h==4 else []
-    metadata=dict(meta,lab_variant="model_selection_v1_"+mode,tracker_mode=mode,tracker_count=len(tracks),numerical_models_available=list(models),model_diagnostics=model_diagnostics,model_scores=scores,selected_model=selected,combined_status="ready" if selected else "selection_unavailable",projected_samples=len(projected),corrections=corrections,probability_calibrated=False,fused_track_count=0,radar_added_polygons=0,limitations=["Experimental distance to classified model polygons, not validated forecast skill","50 km association gate, half displacement, 15 km cap provisional","No radar-based selection beyond four hours; historical skill selection not yet implemented"])
+    metadata=dict(meta,lab_variant="model_selection_v2_"+mode,tracker_mode=mode,tracker_count=len(tracks),numerical_models_available=list(models),model_diagnostics=model_diagnostics,model_scores=scores,selected_model=selected,combined_status=("ready" if selected and features else "selected_no_classified_area" if selected else "selection_unavailable"),projected_samples=len(projected),corrections=corrections,probability_calibrated=False,fused_track_count=0,radar_added_polygons=0,limitations=["Experimental CAPE and column-water compatibility proxy, not validated forecast skill; parcel definitions and grid aggregation differ","50 km association gate, half displacement, 15 km cap provisional","No radar-based selection beyond four hours; historical skill selection not yet implemented"])
     product={"type":"FeatureCollection","features":features,"metadata":metadata,"baseline":{"type":"FeatureCollection","features":baseline},"model_controls":{n:{"type":"FeatureCollection","features":[feature(transform(back,p),{"class":c,"model":n}) for c,g in m.items() for p in polys(g.intersection(land))]} for n,m in models.items()},"radar_reference":{"type":"FeatureCollection","features":radar_reference},"observed_vectors":[v for v,t,lon,lat,speed,bearing in tracks],"cones":{"type":"FeatureCollection","features":[]}}
     (out/f"{h}h.geojson").write_text(json.dumps(product,separators=(",",":"),allow_nan=False))
