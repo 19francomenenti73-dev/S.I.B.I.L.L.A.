@@ -181,13 +181,32 @@ def main():
         if sum(1 for _,a,b in pairs if a==i)>1 or sum(1 for _,a,b in pairs if b==j)>1:
             continue
         used.update((i,j))
-        fused.append({**vectors[i],"corroborating_track":vectors[j],"match_distance_km":d,"match_status":"candidate"})
+        a,b=vectors[i],vectors[j]
+        common=max(timestamp(a["observed_at"]),timestamp(b["observed_at"]))
+        pa,pb=[advance(v,(common-timestamp(v["observed_at"])).total_seconds()/3600) for v in (a,b)]
+        def components(v):
+            p,q,r=v["track_points"]
+            east=north=duration=0.0
+            for x,y in ((p,q),(q,r)):
+                h=(timestamp(y["timestamp"])-timestamp(x["timestamp"])).total_seconds()/3600
+                az=math.radians(bearing(x,y))
+                dist=distance_km(x,y)
+                east+=dist*math.sin(az); north+=dist*math.cos(az); duration+=h
+            return east/duration,north/duration
+        ea,na=components(a); eb,nb=components(b)
+        east,north=(ea+eb)/2,(na+nb)/2
+        lon=(pa["lon"]+((pb["lon"]-pa["lon"]+180)%360-180)/2+180)%360-180
+        fused.append({"id":"AB:"+a["id"]+":"+b["id"],"source":"fused",
+            "observed_at":common.isoformat(),"lat":(pa["lat"]+pb["lat"])/2,"lon":lon,
+            "speed_kmh":math.hypot(east,north),"direction_deg":math.degrees(math.atan2(east,north))%360,
+            "track_points":[],"source_tracks":[a,b],"match_distance_km":d,
+            "match_status":"candidate_fused","position_is_estimated":True})
     diagnostic = [{**v,"match_status":"uncorroborated"} for i,v in enumerate(vectors) if i not in used]
     fused.extend(v for v in diagnostic)
     atomic(DATA/"aligned_inputs.json",{"product":"SIBILLA_ALIGNED_INPUTS","schema_version":2,
         "generated_at":now.isoformat(),"observed_at":max(times).isoformat() if times else now.isoformat(),
         **sources,"vectors":fused,"raw_vector_count":len(vectors),"candidate_pairs":len(used)//2,"proximity_pairs":proximity_pairs,"motion_rejected":motion_rejected,
-        "diagnostic_vectors":diagnostic,"independent_vectors":vectors,"alignment_revision":4,
+        "diagnostic_vectors":diagnostic,"independent_vectors":vectors,"alignment_revision":5,
         "forecast_assimilation":False})
     if not times: raise RuntimeError("Both radar sources unavailable")
 
