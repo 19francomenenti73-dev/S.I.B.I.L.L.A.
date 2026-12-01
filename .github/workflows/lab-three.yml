@@ -59,6 +59,25 @@ jobs:
           s=p.read_text().replace("target = reference + timedelta(hours=h)",'target = datetime.fromisoformat(__import__("json").loads(__import__("pathlib").Path("data/lab_targets.json").read_text())[str(h)])').replace("if abs((t-target).total_seconds()) <= 3600","if t == target")
           p.write_text(s)
           PY
+          python - <<'PY'
+          from pathlib import Path
+          for name,record,row in (
+              ("gfs","record((cape, cin, pwat))","[x,y,1.0,cape,pwat,cin]"),
+              ("ecmwf","record((cape, water))","[x,y,1.0,cape,water,None]"),
+              ("icon","record((cape, cin, tqv))","[REGION[0]+int(idx%nx)*RESOLUTION,REGION[2]+int(idx//nx)*RESOLUTION,RESOLUTION,cape,tqv,cin]"),
+          ):
+              p=Path(f"backend/{name}_engine.py")
+              s=p.read_text()
+              assert s.count(record)==1
+              s=s.replace("    def record(values):","    lab_fields=[]\n    def record(values):",1)
+              s=s.replace(record,record+"\n        lab_fields.append("+row+")",1)
+              anchor='        "features": features,'
+              assert s.count(anchor)==1
+              s=s.replace(anchor,anchor+'\n        "lab_fields": lab_fields,',1)
+              if name!="icon":
+                  s=s.replace("west, east, south, north = REGION","west, south, east, north = REGION")
+              p.write_text(s)
+          PY
           python -m py_compile backend/gfs_engine.py backend/ecmwf_engine.py backend/icon_engine.py
           for model in gfs ecmwf icon; do
             rm -f data/models/$model/*h.geojson
