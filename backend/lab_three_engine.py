@@ -40,7 +40,10 @@ while pos+8<=len(shp):
         g=make_valid(p).intersection(box(-5,38,30,48))
         if not g.is_empty: land_parts.append(g.difference(unary_union([q for q in holes if p.covers(q.representative_point())])))
 land_geo=unary_union(land_parts)
-if not land_geo.covers(Point(12.5,41.9)) or land_geo.covers(Point(17,39)): raise ValueError("Land mask sanity check failed")
+rome=land_geo.covers(Point(12.5,41.9))
+sea=land_geo.covers(Point(18.5,38.5))
+print("Land mask checks: Rome",rome,"Ionian Sea",sea)
+if not rome or sea: raise ValueError("Land mask sanity check failed")
 weights={4:(60,25,10,5),8:(30,50,15,5),16:(10,70,15,5),24:(0,80,15,5),36:(0,85,10,5)}
 mw={"ecmwf":40,"gfs":30,"icon":30}
 geod=Geod(ellps="WGS84")
