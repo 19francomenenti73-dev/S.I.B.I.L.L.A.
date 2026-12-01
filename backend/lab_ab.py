@@ -68,16 +68,16 @@ for p in sorted(out.glob("*h_*.json")):
         continue
     valid=dt(d["valid"])
     archives.append({"id":p.stem,"horizon":d["horizon"],"valid":d["valid"],"issued":d["issued"],"added":d["B"]["metadata"].get("radar_added_polygons",0),"variant":d["B"]["metadata"].get("lab_variant","legacy")})
-    report=out/("result_"+p.name)
+    report=out/("result_v2_"+p.name)
     if report.exists(): rows.append(read(report)); continue
     if (now-valid).total_seconds()<7200 or not obs: continue
     t,o=min(obs,key=lambda x:abs((x[0]-valid).total_seconds()))
-    if abs((t-valid).total_seconds())>3600: continue
+    if abs((t-valid).total_seconds())>1800: continue
     samples=[]
     used=set()
-    for offset in (0,-60,60):
+    for offset in (0,-30,30):
         target=valid+timedelta(minutes=offset)
-        candidates=[(ts,ob) for ts,ob in obs if ts not in used and abs((ts-target).total_seconds())<=3600 and (offset==0 or (ts-valid).total_seconds()*offset>0)]
+        candidates=[(ts,ob) for ts,ob in obs if ts not in used and abs((ts-target).total_seconds())<=1800 and (offset==0 or (ts-valid).total_seconds()*offset>0)]
         if candidates:
             ts,ob=min(candidates,key=lambda x:abs((x[0]-target).total_seconds()))
             used.add(ts)
@@ -85,11 +85,12 @@ for p in sorted(out.glob("*h_*.json")):
         else: samples.append({"offset_minutes":offset,"status":"missing_observation"})
     pts=[Point(c["lon"],c["lat"]) for c in o["cells"] if isinstance(c.get("lon"),(int,float)) and isinstance(c.get("lat"),(int,float)) and math.isfinite(c["lon"]) and math.isfinite(c["lat"])]
     row={"id":p.stem,"horizon":d["horizon"],"valid":d["valid"],"observed":t.isoformat(),"n":len(pts),"samples":sorted(samples,key=lambda row:row["offset_minutes"]),"variant":d["B"]["metadata"].get("lab_variant","legacy")}
-    for k in ("A","B"):
-        g,repaired,collapsed=diagnostic_union(d[k]["features"])
+    for k in ("A","B","cones"):
+        features=d["B"].get("cones",{}).get("features",[]) if k=="cones" else d[k]["features"]
+        g,repaired,collapsed=diagnostic_union(features)
         if repaired or collapsed: print(p.name,k,"repaired:",repaired,"without polygon area:",collapsed)
         pg=transform(project,g)
         distances=[pg.distance(transform(project,x))/1000 for x in pts] if not g.is_empty else []
-        row[k]={"inside":sum(g.covers(x) for x in pts),"area_km2":pg.area/1e6,"mean_km":sum(distances)/len(distances) if distances else None,"geometry_repaired":repaired,"geometry_collapsed":collapsed}
+        row[k]={"status":"no_geometry" if g.is_empty else ("no_centroids" if not pts else "computed"),"inside":sum(g.covers(x) for x in pts) if not g.is_empty and pts else None,"area_km2":pg.area/1e6,"mean_km":sum(distances)/len(distances) if distances else None,"geometry_repaired":repaired,"geometry_collapsed":collapsed}
     write(report,row); rows.append(row)
-write(out/"summary.json",{"generated_at":now.isoformat(),"pairs":rows,"archives":archives,"note":"Paired centroid diagnostics; area expansion is not accuracy. T central sample; auxiliary samples at -60 and +60 minutes; actual timestamps retained."})
+write(out/"summary.json",{"generated_at":now.isoformat(),"pairs":rows,"archives":archives,"note":"Paired centroid diagnostics; area expansion is not accuracy. T central sample; auxiliary samples at -30 and +30 minutes; actual timestamps retained. Cones are a separate spatial diagnostic, not object tracking skill."})
