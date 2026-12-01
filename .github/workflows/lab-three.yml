@@ -26,10 +26,6 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install shapely pyproj eccodes pyshp ecmwf-opendata dwdopen
-      - name: Align observations in disposable workspace
-        run: |
-          cp experiment/backend/lab_async_alignment.py production/backend/lab_async_alignment.py
-          python production/backend/lab_async_alignment.py
       - name: Synchronize numerical acquisition in disposable workspace
         working-directory: production
         run: |
@@ -41,7 +37,7 @@ jobs:
           targets={}
           for h in (4,8,16,24,36):
               t=now+timedelta(hours=h)
-              epoch=round(t.timestamp()/10800)*10800
+              epoch=(int(t.timestamp())//10800)*10800 if h==4 else round(t.timestamp()/10800)*10800
               targets[str(h)]=datetime.fromtimestamp(epoch,timezone.utc).isoformat()
           Path("data/lab_targets.json").write_text(json.dumps(targets))
           for name in ("gfs","ecmwf"):
@@ -68,6 +64,10 @@ jobs:
             rm -f data/models/$model/*h.geojson
             timeout 720 python backend/${model}_engine.py || echo "$model acquisition incomplete"
           done
+      - name: Align observations in disposable workspace
+        run: |
+          cp experiment/backend/lab_async_alignment.py production/backend/lab_async_alignment.py
+          python production/backend/lab_async_alignment.py
       - name: Generate A B AB
         run: |
           rm -rf production/data/experimental_forecast
