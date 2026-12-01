@@ -4,7 +4,7 @@ Experimental ordinal scores, not probabilities. No production writes.
 import json, sys, math
 from pathlib import Path
 from datetime import datetime, timezone
-from shapely.geometry import Point, shape, mapping
+from shapely.geometry import Point, shape, mapping, box
 from shapely.ops import unary_union, polygonize, transform
 from shapely import make_valid
 from pyproj import Geod, Transformer
@@ -15,6 +15,32 @@ assert mode in ("A","B","AB")
 out=root/"experimental_forecast"/mode
 out.mkdir(parents=True,exist_ok=True)
 now=datetime.now(timezone.utc)
+# Independent public-domain Natural Earth land mask, fail closed.
+import urllib.request, zipfile, io, struct
+with urllib.request.urlopen("https://naturalearth.s3.amazonaws.com/50m_physical/ne_50m_land.zip",timeout=45) as response:
+    raw=response.read(12000001)
+if len(raw)>12000000: raise ValueError("Land mask too large")
+with zipfile.ZipFile(io.BytesIO(raw)) as z:
+    shp=z.read("ne_50m_land.shp")
+from shapely.geometry import Polygon
+land_parts=[]
+pos=100
+while pos+8<=len(shp):
+    length=struct.unpack_from(">i",shp,pos+4)[0]*2
+    rec=shp[pos+8:pos+8+length];pos+=8+length
+    if len(rec)<44 or struct.unpack_from("<i",rec)[0]!=5: continue
+    nparts,npoints=struct.unpack_from("<2i",rec,36)
+    starts=list(struct.unpack_from("<"+"i"*nparts,rec,44))+[npoints]
+    coords=list(struct.iter_unpack("<dd",rec[44+4*nparts:44+4*nparts+16*npoints]))
+    rings=[Polygon(coords[a:b]) for a,b in zip(starts,starts[1:]) if b-a>=4]
+    # Shapefile outer rings clockwise; holes counterclockwise.
+    outer=[p for p in rings if not p.exterior.is_ccw]
+    holes=[p for p in rings if p.exterior.is_ccw]
+    for p in outer:
+        g=make_valid(p).intersection(box(-5,38,30,48))
+        if not g.is_empty: land_parts.append(g.difference(unary_union([q for q in holes if p.covers(q.representative_point())])))
+land_geo=unary_union(land_parts)
+if not land_geo.covers(Point(12.5,41.9)) or land_geo.covers(Point(17,39)): raise ValueError("Land mask sanity check failed")
 weights={4:(60,25,10,5),8:(30,50,15,5),16:(10,70,15,5),24:(0,80,15,5),36:(0,85,10,5)}
 mw={"ecmwf":40,"gfs":30,"icon":30}
 geod=Geod(ellps="WGS84")
@@ -154,6 +180,8 @@ for h,w in weights.items():
     support=union(g for m in models.values() for g in m.values())
     # Land-clipped model support is the conservative domain until independent land mask is installed.
     endpoint=union(disk(tr,min(4,(valid-tr[1]).total_seconds()/3600)) for tr in tracks if 0<=(valid-tr[1]).total_seconds()<=21600) if h==4 else union([])
+    endpoint=endpoint.intersection(transform(forward,land_geo))
+    radar_only=endpoint.difference(support) if h==4 else union([])
     endpoint=endpoint.intersection(support)
     ages=[(valid-tr[1]).total_seconds()/3600 for tr in tracks if 0<=(valid-tr[1]).total_seconds()<=21600]
     # Beyond four hours the endpoint is context, not a predicted position at validity.
@@ -189,6 +217,7 @@ for h,w in weights.items():
         score=(nw*numeric+cw*int(endpoint.covers(p))+local_sw*(ss or 0)+local_ow*(os or 0))/(nw+cw+local_sw+local_ow)
         if score>=.2: groups["A" if score>=.75 else "B" if score>=.45 else "C"].append(cell)
     features=[feature(transform(back,g),{"class":c,"experimental":True}) for c,gs in groups.items() for g in polys(union(gs))]
-    metadata=dict(meta,lab_variant="async_"+mode,tracker_mode=mode,tracker_count=len(tracks),probability_calibrated=False,requested_weights=list(w),effective_weights={"motion":cw/total,"models":nw/total,"sinottica":sw/total,"orography":ow/total},orographic_cells_used=oro_used,terrain_grid_points=len(heights),terrain_source="NOAA NCEP GFS surface HGT 0.25 degree",synoptic_cells_used=syn_used,synoptic_cells_missing=syn_missing,synoptic_valid_at=frame["valid_utc"] if frame else None,model_weights={n:mw[n]/sum(mw[k] for k in models) for n in models},motion_endpoint_available=not endpoint.is_empty,motion_context_decay=decay,motion_context_mode="bounded_endpoint" if h==4 else "observed_motion_corridor" if h in (8,16) else "none",motion_context_max_hours=4,motion_context_validity_gap_hours=max(0,min(ages,default=6)-4) if h==4 else None,association_candidates=events if h==4 else [],association_pairs_count=len(pairs),radar_added_polygons=0,limitations=["Upstream association; independent pairwise motion reconstruction; geometric split/merge candidates only; no confirmed object topology","Model support domain only","Synoptic GFS wind contrast proxy, not independent or validated bulk shear; local weights vary with coverage; orographic upslope proxy on coarse GFS terrain; uncalibrated","Ordinal class thresholds provisional","Four-hour endpoint used as decaying context for validity up to six hours; not a position forecast beyond four hours"])
+    features.extend(feature(transform(back,g),{"class":"C","experimental":True,"origin":"radar_only","uncertainty_calibrated":False}) for g in polys(radar_only))
+    metadata=dict(meta,lab_variant="async_"+mode,tracker_mode=mode,tracker_count=len(tracks),probability_calibrated=False,requested_weights=list(w),effective_weights={"motion":cw/total,"models":nw/total,"sinottica":sw/total,"orography":ow/total},orographic_cells_used=oro_used,terrain_grid_points=len(heights),terrain_source="NOAA NCEP GFS surface HGT 0.25 degree",synoptic_cells_used=syn_used,synoptic_cells_missing=syn_missing,synoptic_valid_at=frame["valid_utc"] if frame else None,model_weights={n:mw[n]/sum(mw[k] for k in models) for n in models},motion_endpoint_available=not endpoint.is_empty,motion_context_decay=decay,motion_context_mode="bounded_endpoint" if h==4 else "observed_motion_corridor" if h in (8,16) else "none",motion_context_max_hours=4,motion_context_validity_gap_hours=max(0,min(ages,default=6)-4) if h==4 else None,association_candidates=events if h==4 else [],association_pairs_count=len(pairs),radar_added_polygons=sum(f["properties"].get("origin")=="radar_only" for f in features),limitations=["Upstream association; independent pairwise motion reconstruction; geometric split/merge candidates only; no confirmed object topology","Model support domain only","Synoptic GFS wind contrast proxy, not independent or validated bulk shear; local weights vary with coverage; orographic upslope proxy on coarse GFS terrain; uncalibrated","Ordinal class thresholds provisional","Four-hour endpoint used as decaying context for validity up to six hours; not a position forecast beyond four hours"])
     product={"type":"FeatureCollection","features":features,"metadata":metadata,"observed_vectors":[v for v,t,lon,lat,speed,bearing in tracks],"cones":{"type":"FeatureCollection","features":[]}}
     (out/f"{h}h.geojson").write_text(json.dumps(product,separators=(",",":"),allow_nan=False))
