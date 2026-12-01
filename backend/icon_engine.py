@@ -362,17 +362,28 @@ def aggregate(fields, vt):
 def make_product(fields, vt, horizon, cycle, land):
     counts, means, nx = aggregate(fields, vt)
     groups = defaultdict(list)
+    diagnostics = {"aggregated_cells": int(np.count_nonzero(counts)), "complete_cells": 0, "classified_cells": {"A": 0, "B": 0, "C": 0}, "land_intersecting_cells": 0, "parameter_ranges": {}}
+    def record(values):
+        diagnostics["complete_cells"] += 1
+        for name, value in zip(["cape","cin","tqv"], values):
+            limits = diagnostics["parameter_ranges"].setdefault(name, {"min": value, "max": value})
+            limits["min"] = min(limits["min"], value)
+            limits["max"] = max(limits["max"], value)
     for idx in np.flatnonzero(counts):
         cape, cin, tqv = (
             float(m[idx]) for m in means
         )
+        record((cape, cin, tqv))
         category = classify(cape, cin, tqv)
         if category is None:
             continue
+        diagnostics["classified_cells"][category] += 1
         x = int(idx % nx)
         y = int(idx // nx)
         west = REGION[0] + x * RESOLUTION
         south = REGION[2] + y * RESOLUTION
+        if box(west, south, west + RESOLUTION, south + RESOLUTION).intersects(land):
+            diagnostics["land_intersecting_cells"] += 1
         groups[category].append(
             box(west, south,
                 west + RESOLUTION,
@@ -404,10 +415,14 @@ def make_product(fields, vt, horizon, cycle, land):
             },
             "geometry": mapping(geom)
         })
+    diagnostics["output_features"] = len(features)
+    diagnostics["empty_reason"] = (None if features else "no_complete_cells" if not diagnostics["complete_cells"] else "no_cells_meet_thresholds" if not sum(diagnostics["classified_cells"].values()) else "no_land_intersection" if not diagnostics["land_intersecting_cells"] else "no_output_geometry")
+    print("NUMERIC_DIAGNOSTICS", json.dumps(diagnostics, allow_nan=False), flush=True)
     return {
         "type": "FeatureCollection",
         "features": features,
         "metadata": {
+            "diagnostics": diagnostics,
             "product": "SIBILLA",
             "model_id": "icon",
             "model_name": "ICON-2I",
@@ -506,6 +521,7 @@ def main():
                 report["horizons"][str(horizon)] = {
                     "status": "ready",
                     "valid_at": iso(vt),
+                    "diagnostics": product["metadata"]["diagnostics"],
                     "features": len(product["features"])
                 }
                 print(
