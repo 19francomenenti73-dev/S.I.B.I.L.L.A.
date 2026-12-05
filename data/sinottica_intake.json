@@ -5,7 +5,7 @@
   "forecast_engine_connected": false,
   "source": "NOAA/NCEP GFS 0.25°",
   "source_url": "https://19francomenenti73-dev.github.io/Dashboard-Enterprise/data/sinottica.json",
-  "acquired_utc": "2026-12-05T07:33:21.678332+00:00",
+  "acquired_utc": "2026-12-05T08:00:43.436518+00:00",
   "model_generated_utc": "2026-12-04T22:00:52.971697+00:00",
   "frames": [
     {
