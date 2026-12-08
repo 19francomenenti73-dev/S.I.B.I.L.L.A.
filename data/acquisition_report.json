@@ -1,11 +1,11 @@
 {
-  "generated_at": "2026-12-08T22:01:42.524439+00:00",
+  "generated_at": "2026-12-08T22:31:32.812067+00:00",
   "sinottica": "success",
   "gfs": "success",
   "ecmwf": "success",
   "icon": "success",
   "icon_scheduled": true,
-  "iride": "success",
+  "iride": "failure",
   "argo": "success",
   "fusion": "success",
   "selector": "success",
