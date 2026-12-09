@@ -1,7 +1,7 @@
 import json,sys,hashlib
 from pathlib import Path
 from datetime import datetime,timezone
-from shapely.geometry import shape,Point
+from shapely.geometry import shape,Point,box
 from shapely.ops import unary_union,transform
 from shapely import make_valid
 from pyproj import Transformer
@@ -12,6 +12,40 @@ dt=lambda s:datetime.fromisoformat(s.replace("Z","+00:00"))
 read=lambda p:json.loads(p.read_text())
 def write(p,x): p.write_text(json.dumps(x,allow_nan=False,separators=(",",":")))
 project=Transformer.from_crs(4326,3035,always_xy=True).transform
+
+import urllib.request, zipfile, io, struct
+with urllib.request.urlopen("https://naturalearth.s3.amazonaws.com/50m_physical/ne_50m_land.zip",timeout=45) as response:
+    raw=response.read(12000001)
+if len(raw)>12000000: raise ValueError("Land mask too large")
+with zipfile.ZipFile(io.BytesIO(raw)) as z:
+    shp=z.read("ne_50m_land.shp")
+from shapely.geometry import Polygon
+land_parts=[]
+pos=100
+while pos+8<=len(shp):
+    length=struct.unpack_from(">i",shp,pos+4)[0]*2
+    rec=shp[pos+8:pos+8+length];pos+=8+length
+    if len(rec)<44 or struct.unpack_from("<i",rec)[0]!=5: continue
+    nparts,npoints=struct.unpack_from("<2i",rec,36)
+    starts=list(struct.unpack_from("<"+"i"*nparts,rec,44))+[npoints]
+    coords=list(struct.iter_unpack("<dd",rec[44+4*nparts:44+4*nparts+16*npoints]))
+    rings=[Polygon(coords[a:b]) for a,b in zip(starts,starts[1:]) if b-a>=4]
+    # Shapefile outer rings clockwise; holes counterclockwise.
+    outer=[p for p in rings if not p.exterior.is_ccw]
+    holes=[p for p in rings if p.exterior.is_ccw]
+    for p in outer:
+        g=make_valid(p).intersection(box(-5,38,30,48))
+        if not g.is_empty: land_parts.append(g.difference(unary_union([q for q in holes if p.covers(q.representative_point())])))
+land_geo=unary_union(land_parts)
+rome=land_geo.covers(Point(12.5,41.9))
+sea=land_geo.covers(Point(18.5,38.5))
+print("Land mask checks: Rome",rome,"Ionian Sea",sea)
+if not rome or sea: raise ValueError("Land mask sanity check failed")
+
+domain=transform(project,land_geo)
+def observed_points(o):
+    all_pts=[transform(project,Point(c['lon'],c['lat'])) for c in o['cells'] if isinstance(c.get('lon'),(float,int)) and isinstance(c.get('lat'),(float,int)) and -180<=c['lon']<=180 and -90<=c['lat']<=90]
+    return [p for p in all_pts if domain.covers(p)],len(all_pts)
 modes=("A","B","AB")
 latest=[]
 for h in (4,8,16,24,36):
@@ -37,11 +71,11 @@ for p in sorted(out.glob("forecast_*.json")):
     if not obs or (now-valid).total_seconds()<7200: continue
     t,o=min(obs,key=lambda x:abs((x[0]-valid).total_seconds()))
     if abs((t-valid).total_seconds())>1800: continue
-    pts=[transform(project,Point(c["lon"],c["lat"])) for c in o["cells"] if isinstance(c.get("lon"),(float,int)) and isinstance(c.get("lat"),(float,int))]
-    row={"id":p.stem,"horizon":d["horizon"],"valid":d["valid"],"observed":t.isoformat(),"n":len(pts)}
+    pts,total_pts=observed_points(o)
+    row={"id":p.stem,"horizon":d["horizon"],"valid":d["valid"],"observed":t.isoformat(),"n":len(pts),"n_full_domain":total_pts,"n_excluded":total_pts-len(pts)}
     for m in modes:
         g=unary_union([transform(project,make_valid(shape(f["geometry"]))) for f in d[m]["features"]])
-        row[m]={"area_km2":g.area/1e6,"inside":sum(g.covers(x) for x in pts) if pts and not g.is_empty else None,"mean_km":sum(g.distance(x) for x in pts)/len(pts)/1000 if pts and not g.is_empty else None,"tracks":d[m]["metadata"]["tracker_count"],"status":"no_geometry" if g.is_empty else "no_centroids" if not pts else "computed"}
+        row[m]={"area_km2":g.area/1e6,"inside":sum(g.covers(x) for x in pts) if pts and not g.is_empty else None,"mean_km":sum(g.distance(x) for x in pts)/len(pts)/1000 if pts and not g.is_empty else None,"tracks":d[m]["metadata"]["tracker_count"],"status":"no_centroids_in_domain" if not pts else "no_geometry" if g.is_empty else "computed"}
     rows.append(row)
 for p in sorted(out.glob("forecast_4_*.json")):
     d=read(p)
@@ -55,6 +89,6 @@ for p in sorted(out.glob("forecast_4_*.json")):
             t,o=min(obs,key=lambda x:abs((x[0]-target).total_seconds()))
             if abs((t-target).total_seconds())>1800: continue
             g=unary_union([transform(project,make_valid(shape(f["geometry"]))) for f in fs])
-            pts=[transform(project,Point(c["lon"],c["lat"])) for c in o["cells"] if isinstance(c.get("lon"),(float,int)) and isinstance(c.get("lat"),(float,int))]
-            radar_results.append({"id":p.stem,"mode":m,"valid":v,"observed":t.isoformat(),"n":len(pts),"inside":sum(g.covers(x) for x in pts),"area_km2":g.area/1e6,"mean_km":sum(g.distance(x) for x in pts)/len(pts)/1000 if pts else None})
-write(out/"summary.json",{"generated_at":now.isoformat(),"latest":latest,"results":rows,"radar_results":radar_results,"note":"Experimental centroid coverage, not object tracking accuracy."})
+            pts,total_pts=observed_points(o)
+            radar_results.append({"id":p.stem,"mode":m,"valid":v,"observed":t.isoformat(),"n":len(pts),"n_full_domain":total_pts,"n_excluded":total_pts-len(pts),"inside":sum(g.covers(x) for x in pts) if pts else 0,"status":"computed" if pts else "no_centroids_in_domain","area_km2":g.area/1e6,"mean_km":sum(g.distance(x) for x in pts)/len(pts)/1000 if pts else None})
+write(out/"summary.json",{"generated_at":now.isoformat(),"latest":latest,"results":rows,"radar_results":radar_results,"verification_domain":"Natural Earth 50m land within lon -5..30, lat 38..48; same as experimental engine; applied to both polygon and land-clipped radar reference diagnostics","note":"Experimental centroid coverage, not object tracking accuracy. No centroids in domain does not establish absence of precipitation. Historical archives preserved and re-evaluated."})
