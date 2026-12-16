@@ -1,10 +1,10 @@
 {
-  "generated_at": "2026-12-16T03:31:45.448604+00:00",
+  "generated_at": "2026-12-16T03:40:31.173047+00:00",
   "sinottica": "failure",
   "gfs": "success",
   "ecmwf": "success",
-  "icon": "success",
-  "icon_scheduled": true,
+  "icon": "skipped",
+  "icon_scheduled": false,
   "iride": "success",
   "argo": "success",
   "fusion": "success",
