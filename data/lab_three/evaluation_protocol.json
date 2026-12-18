@@ -1,0 +1,11 @@
+{
+  "series": "SIBILLA LAB A-B-AB forecast deviation",
+  "started_at": "2026-12-18T00:00:00+00:00",
+  "metric": "mean distance from observed radar centroids to each forecast polygon union, in km",
+  "secondary_metric": "number of observed radar centroids covered by forecast polygon union",
+  "comparison_rule": "A, B and AB are compared only within the same archived forecast, horizon, valid time and observation timestamp",
+  "verification_rule": "nearest observation to forecast valid time, maximum time difference 30 minutes; verification only after forecast valid time plus 2 hours",
+  "missing_data": "null values and non-computable statuses remain missing; they are never replaced with zero",
+  "immutability": "verification_ledger.jsonl is append-only; each forecast archive ID is recorded once",
+  "scope": "new evaluation series only; no forecast algorithm, acquisition or historical archive is modified"
+}
