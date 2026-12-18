@@ -156,7 +156,7 @@ for row in rows:
 if new_records:
     with ledger_path.open("a", encoding="utf-8") as stream:
         for record in new_records:
-            stream.write(json.dumps(record, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\\n")
+            stream.write(json.dumps(record, ensure_ascii=False, allow_nan=False, separators=(",", ":")) + "\n")
     print("New immutable A/B/AB verification records:", len(new_records))
 else:
     print("No new A/B/AB verification records to append")
