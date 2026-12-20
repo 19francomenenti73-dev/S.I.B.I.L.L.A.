@@ -1,15 +1,15 @@
 {
-  "generated_at": "2026-12-20T01:50:10.132715+00:00",
+  "generated_at": "2026-12-20T02:31:45.952216+00:00",
   "sinottica": "success",
   "gfs": "success",
   "ecmwf": "success",
-  "icon": "skipped",
-  "icon_scheduled": false,
+  "icon": "success",
+  "icon_scheduled": true,
   "iride": "success",
   "argo": "success",
   "fusion": "success",
   "selector": "success",
   "validation": "success",
-  "verification": "success",
+  "verification": "failure",
   "note": "Workflow outcomes only. Success does not establish forecast accuracy."
 }
