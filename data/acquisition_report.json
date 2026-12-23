@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-23T05:01:51.796033+00:00",
+  "generated_at": "2026-12-23T05:17:15.434611+00:00",
   "sinottica": "success",
   "gfs": "success",
   "ecmwf": "success",
@@ -10,6 +10,6 @@
   "fusion": "success",
   "selector": "success",
   "validation": "success",
-  "verification": "failure",
+  "verification": "success",
   "note": "Workflow outcomes only. Success does not establish forecast accuracy."
 }
