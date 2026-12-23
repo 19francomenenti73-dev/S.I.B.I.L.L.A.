@@ -4,6 +4,8 @@ import json
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from shapely.geometry import shape, Point, Polygon
+from shapely import make_valid
+from shapely.errors import GEOSException
 from shapely.ops import transform
 from shapely.ops import unary_union, nearest_points
 from source_alignment import distance_km
@@ -102,11 +104,15 @@ def main():
                 import math
                 def project(x,y,z=None):
                     return (6371*math.radians(x),6371*math.sin(math.radians(y)))
-                obs_area = transform(project,proxy)
-                pred_area = transform(project,union)
-                intersection = obs_area.intersection(pred_area).area
+                obs_area = make_valid(transform(project,proxy))
+                pred_area = make_valid(transform(project,union))
+                try:
+                    intersection = obs_area.intersection(pred_area).area
+                except GEOSException as exc:
+                    print(f'Overlap proxy unavailable for {p.name}: {exc}')
+                    intersection = None
                 overlap = {"observed_envelope_km2":obs_area.area,"intersection_km2":intersection,
-                           "observed_envelope_fraction_inside":intersection/obs_area.area if obs_area.area else None,
+                           "observed_envelope_fraction_inside":intersection/obs_area.area if intersection is not None and obs_area.area else None,
                            "envelope_count":len(envelopes),"method":"bounding_envelope_proxy_not_echo_coverage"}
             candidate_union = unary_union([shape(x["geometry"]) for x in candidate["features"]]) if candidate else None
             candidate_distances = []
