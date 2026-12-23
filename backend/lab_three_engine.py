@@ -154,12 +154,37 @@ if mode=="AB":
             az,_,dist=geod.inv(ax,ay,bx,by)
             dv=abs(a[4]-b[4])
             da=abs((a[5]-b[5]+180)%360-180)
-            if dist>20000 or dv>30 or (min(a[4],b[4])>=5 and da>45): continue
-            cost=dist/20000+dv/30+lag/900+(da/45 if min(a[4],b[4])>=5 else 0)
-            candidates.append((cost,i,j,t,ax,ay,az,dist))
+            # Adaptive gates; long-range matches require actual footprint overlap.
+            moving=min(a[4],b[4])>=5
+            if dist<=20000:
+                band="0-20"; vmax=30; amax=45
+            elif dist<=35000:
+                band="20-35"; vmax=20; amax=30
+                if not moving or lag>600: continue
+            elif dist<=50000:
+                band="35-50"; vmax=10; amax=15
+                if not moving or lag>300: continue
+                # No synthetic buffers: only explicit observed GeoJSON footprints.
+                def footprint(tr):
+                    try:
+                        from shapely.affinity import translate
+                        g=make_valid(transform(forward,shape(tr[0]["geometry"])))
+                        x,y=aligned_position(tr)
+                        p=transform(forward,Point(tr[2],tr[3]))
+                        q=transform(forward,Point(x,y))
+                        return translate(g,xoff=q.x-p.x,yoff=q.y-p.y)
+                    except (KeyError,ValueError,TypeError):
+                        return None
+                ga,gb=footprint(a),footprint(b)
+                if ga is None or gb is None or min(ga.area,gb.area)<=0: continue
+                if ga.intersection(gb).area/min(ga.area,gb.area)<0.2: continue
+            else: continue
+            if dv>vmax or (moving and da>amax): continue
+            cost=dist/20000+dv/vmax+lag/900+(da/amax if moving else 0)
+            candidates.append((cost,i,j,t,ax,ay,az,dist,band))
     used=set()
     merged=[]
-    for cost,i,j,t,ax,ay,az,dist in sorted(candidates,key=lambda x:(x[0],x[1],x[2])):
+    for cost,i,j,t,ax,ay,az,dist,band in sorted(candidates,key=lambda x:(x[0],x[1],x[2])):
         if i in used or j in used: continue
         a,b=tracks[i],tracks[j]
         lon,lat,_=geod.fwd(ax,ay,az,dist/2)
@@ -169,7 +194,7 @@ if mode=="AB":
         bearing=math.degrees(math.atan2(east,north))%360
         v=dict(a[0],id="AB:"+str(a[0]["id"])+":"+str(b[0]["id"]),source="fused_ab",lon=lon,lat=lat,speed_kmh=speed,direction_deg=bearing,observed_at=t.isoformat(),track_points=[],component_ids=[a[0]["id"],b[0]["id"]])
         merged.append((v,t,lon,lat,speed,bearing))
-        fusion_pairs.append({"id":v["id"],"component_ids":v["component_ids"],"distance_km":dist/1000,"association_cost":cost})
+        fusion_pairs.append({"id":v["id"],"component_ids":v["component_ids"],"distance_km":dist/1000,"association_cost":cost,"distance_band_km":band})
         used.update((i,j))
     tracks=[tr for i,tr in enumerate(tracks) if i not in used]+merged
 def disk(track,h):
@@ -283,6 +308,6 @@ for h,w in weights.items():
                 for part in polys(translate(poly,xoff=dx,yoff=dy).intersection(land)):
                     features.append(feature(transform(back,part),{"class":c,"model":selected,"experimental":True}))
     radar_reference=[feature(transform(back,g),{"track_id":tr[0]["id"],"source":tr[0]["source"],"observed_at":tr[1].isoformat(),"valid_at":(tr[1]+__import__("datetime").timedelta(hours=4)).isoformat(),"experimental":True}) for tr in tracks for g in polys(disk(tr,4).intersection(land))] if h==4 else []
-    metadata=dict(meta,lab_variant="model_selection_v2_"+mode,tracker_mode=mode,tracker_count=len(tracks),numerical_models_available=list(models),model_diagnostics=model_diagnostics,model_scores=scores,selected_model=selected,selection_method=selection_method,combined_status=("ready" if selected and features else "selected_no_classified_area" if selected else "selection_unavailable"),projected_samples=len(projected),corrections=corrections,probability_calibrated=False,fused_track_count=len(fusion_pairs),fusion_pairs=fusion_pairs,fusion_method='greedy_one_to_one_equal_weight_v1',fusion_calibrated=False,radar_added_polygons=0,limitations=["Experimental CAPE and column-water compatibility proxy, not validated forecast skill; parcel definitions and grid aggregation differ","50 km association gate, half displacement, 15 km cap provisional","No radar-based selection beyond four hours; historical skill selection not yet implemented"])
+    metadata=dict(meta,lab_variant="model_selection_v2_"+mode,tracker_mode=mode,tracker_count=len(tracks),numerical_models_available=list(models),model_diagnostics=model_diagnostics,model_scores=scores,selected_model=selected,selection_method=selection_method,combined_status=("ready" if selected and features else "selected_no_classified_area" if selected else "selection_unavailable"),projected_samples=len(projected),corrections=corrections,probability_calibrated=False,fused_track_count=len(fusion_pairs),fusion_pairs=fusion_pairs,fusion_method='greedy_one_to_one_adaptive_gates_v2',fusion_calibrated=False,radar_added_polygons=0,limitations=["Experimental CAPE and column-water compatibility proxy, not validated forecast skill; parcel definitions and grid aggregation differ","50 km association gate, half displacement, 15 km cap provisional","No radar-based selection beyond four hours; historical skill selection not yet implemented"])
     product={"type":"FeatureCollection","features":features,"metadata":metadata,"baseline":{"type":"FeatureCollection","features":baseline},"model_controls":{n:{"type":"FeatureCollection","features":[feature(transform(back,p),{"class":c,"model":n}) for c,g in m.items() for p in polys(g.intersection(land))]} for n,m in models.items()},"radar_reference":{"type":"FeatureCollection","features":radar_reference},"observed_vectors":[v for v,t,lon,lat,speed,bearing in tracks],"cones":{"type":"FeatureCollection","features":[]}}
     (out/f"{h}h.geojson").write_text(json.dumps(product,separators=(",",":"),allow_nan=False))
