@@ -5,7 +5,7 @@
   "forecast_engine_connected": false,
   "source": "NOAA/NCEP GFS 0.25°",
   "source_url": "https://19francomenenti73-dev.github.io/Dashboard-Enterprise/data/sinottica.json",
-  "acquired_utc": "2026-12-28T01:31:16.266637+00:00",
+  "acquired_utc": "2026-12-28T02:01:05.294213+00:00",
   "model_generated_utc": "2026-12-27T23:48:57.993885+00:00",
   "frames": [
     {
@@ -382481,8 +382481,25 @@
   ],
   "frame_count": 19,
   "satellite": {
-    "status": "unavailable",
-    "reason": "Satellite status expired",
+    "status": "metadata_only",
+    "checked_utc": "2026-12-28T01:37:20.011471+00:00",
+    "source": "https://view.eumetsat.int/geoserver/wms",
+    "products": {
+      "rgb": {
+        "layer": "mtg_fd:rgb_geocolour",
+        "state": "green",
+        "latest_utc": "2026-12-28T01:10:00+00:00",
+        "age_minutes": 27,
+        "reason": "Latest advertised imagery within 60 min"
+      },
+      "water_vapour": {
+        "layer": "msg_fes:rgb_airmass",
+        "state": "green",
+        "latest_utc": "2026-12-28T01:15:00+00:00",
+        "age_minutes": 22,
+        "reason": "Latest advertised imagery within 60 min"
+      }
+    },
     "imagery_ingested": false
   },
   "radar": {
